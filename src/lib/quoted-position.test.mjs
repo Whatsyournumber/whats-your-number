@@ -3,6 +3,15 @@ import { describe, expect, it } from "bun:test";
 import { needsPurchasePrice, resolveQuotedPosition } from "./quoted-position";
 
 describe("unidades, inversión y precio de entrada", () => {
+  it("JGRO: 60.000 a 86 da ganancia positiva a 86,11 sin forzar el signo", () => {
+    const position = resolveQuotedPosition({ kind: "etf", quantity: 0, costBasis: 60000, entryPrice: 86, purchasePrice: null });
+    expect(position.quantity).toBe(697.674419);
+    expect(position.costBasis).toBe(60000);
+    expect(position.entryPrice).toBe(86);
+    expect(position.quantity * 86.11 - position.costBasis).toBeCloseTo(76.74, 2);
+    expect(position.quantity * 85 - position.costBasis).toBeLessThan(0);
+  });
+
   it("calcula unidades con el precio de la fecha de compra cuando faltan", () => {
     expect(resolveQuotedPosition({ kind: "etf", quantity: 0, costBasis: 1000, entryPrice: 0, purchasePrice: 250 })).toEqual({
       quantity: 4,
