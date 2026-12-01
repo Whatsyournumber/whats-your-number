@@ -127,7 +127,7 @@ export function useSyncedSetting<T>(
         void supabase
           .from("user_settings")
           .upsert(
-            { user_id: userId, key, value: { v: next } as unknown as Json },
+            { user_id: userId, key, value: { v: next } as unknown as NonNullable<Json> },
             { onConflict: "user_id,key" },
           )
           .then(({ error }) => {
