@@ -66,6 +66,17 @@ export const notifySharedExpense = createServerFn({ method: "POST" })
     const { data: prof } = await supabaseAdmin.from("profiles").select("email, full_name").eq("id", other.user_id).maybeSingle();
     if (!prof?.email) continue;
 
+    // Only email people who have shared an expense with the caller themselves,
+    // so nobody can use the app to email arbitrary accounts.
+    const { data: theirExpenses } = await supabaseAdmin
+      .from("shared_expenses").select("id").eq("created_by", other.user_id).limit(500);
+    const theirIds = (theirExpenses ?? []).map((e) => e.id);
+    if (!theirIds.length) continue;
+    const { count: mutual } = await supabaseAdmin
+      .from("shared_expense_participants").select("id", { count: "exact", head: true })
+      .eq("user_id", userId).in("expense_id", theirIds);
+    if (!mutual) continue;
+
     const money = (v: number) =>
       new Intl.NumberFormat("es-ES", { style: "currency", currency: exp.currency || "USD" }).format(Number(v));
     const { sendTemplateEmail } = await import("@/lib/email-templates/send-email");
