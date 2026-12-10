@@ -137,6 +137,11 @@ export const attachAffiliateReferral = createServerFn({ method: "POST" })
     if (!affiliate || affiliate.status !== "active") return { ok: false, reason: "invalid_code" };
     if (affiliate.user_id === context.userId) return { ok: false, reason: "self_referral" };
 
+    // Only brand-new accounts can be attributed to a link, so old accounts can't be recycled as referrals.
+    const { data: authUser } = await supabaseAdmin.auth.admin.getUserById(context.userId);
+    const createdAt = authUser?.user?.created_at ? new Date(authUser.user.created_at).getTime() : 0;
+    if (!createdAt || Date.now() - createdAt > 24 * 60 * 60 * 1000) return { ok: false, reason: "not_new_account" };
+
     const { error } = await supabaseAdmin.from("affiliate_referrals").insert({
       affiliate_id: affiliate.id,
       user_id: context.userId,

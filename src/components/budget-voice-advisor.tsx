@@ -6,6 +6,7 @@ import { Rich, ThinkingIndicator } from "@/components/ask-ai-search";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
+import { supabase } from "@/integrations/supabase/client";
 import { useLanguage, useT } from "@/hooks/use-language";
 import { useProfile } from "@/hooks/use-profile";
 import { useSpendBudgets } from "@/hooks/use-spend-budgets";
@@ -52,9 +53,12 @@ export function BudgetVoiceAdvisor({ open, onOpenChange }: { open: boolean; onOp
       // Si la IA incluye la línea "VOZ:", se habla solo eso (veredicto + categoría + presupuesto restante).
       const vozMatch = plain.match(/^VOZ:\s*(.+)$/m);
       const summary = (vozMatch?.[1] ?? plain).trim().slice(0, 400);
+      const { data: sess } = await supabase.auth.getSession();
+      const token = sess.session?.access_token;
+      if (!token) throw new Error("tts");
       const res = await fetch("/api/tts", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
         // "auto": la voz detecta el idioma del texto (la IA responde en el idioma en que le hablas).
         body: JSON.stringify({ text: summary, lang: "auto" }),
       });

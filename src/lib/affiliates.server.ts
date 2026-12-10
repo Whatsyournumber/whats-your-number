@@ -107,11 +107,21 @@ export async function maybeGrantReferralReward(
   affiliateId: string,
   environment: string,
 ): Promise<{ unlocked: boolean; referrals: number }> {
-  const { count } = await admin
+  // Only referrals whose account finished onboarding count, so throwaway sign-ups don't unlock Pro.
+  const { data: refRows } = await admin
     .from("affiliate_referrals")
-    .select("id", { count: "exact", head: true })
+    .select("user_id")
     .eq("affiliate_id", affiliateId);
-  const referrals = count ?? 0;
+  const ids = Array.from(new Set(((refRows ?? []) as { user_id: string }[]).map((r) => r.user_id)));
+  let referrals = 0;
+  if (ids.length) {
+    const { count } = await admin
+      .from("onboarding_profiles")
+      .select("user_id", { count: "exact", head: true })
+      .in("user_id", ids)
+      .eq("completed", true);
+    referrals = count ?? 0;
+  }
   if (referrals < REFERRALS_FOR_FREE_PRO) return { unlocked: false, referrals };
 
   const { data: affiliate } = await admin.from("affiliates").select("user_id,status").eq("id", affiliateId).maybeSingle();

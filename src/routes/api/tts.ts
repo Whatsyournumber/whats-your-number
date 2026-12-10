@@ -13,6 +13,16 @@ export const Route = createFileRoute("/api/tts")({
         const apiKey = process.env["LOVABLE_API_KEY"];
         if (!apiKey) return new Response("TTS not configured", { status: 500 });
 
+        // Only signed-in users may spend the paid speech allowance.
+        const token = request.headers.get("authorization")?.replace(/^Bearer\s+/i, "");
+        if (!token) return new Response("Unauthorized", { status: 401 });
+        const { createClient } = await import("@supabase/supabase-js");
+        const authClient = createClient(process.env["SUPABASE_URL"]!, process.env["SUPABASE_PUBLISHABLE_KEY"]!, {
+          auth: { persistSession: false, autoRefreshToken: false },
+        });
+        const { data: claims, error: authError } = await authClient.auth.getClaims(token);
+        if (authError || !claims?.claims?.sub) return new Response("Unauthorized", { status: 401 });
+
         let data: z.infer<typeof schema>;
         try {
           data = schema.parse(await request.json());
@@ -50,7 +60,8 @@ export const Route = createFileRoute("/api/tts")({
 
         if (!upstream.ok || !upstream.body) {
           const err = await upstream.text().catch(() => "");
-          return new Response(err || `TTS failed: ${upstream.status}`, { status: upstream.status || 502 });
+          console.error("TTS upstream failed", upstream.status, err);
+          return new Response("TTS failed", { status: 502 });
         }
 
         return new Response(upstream.body, {
