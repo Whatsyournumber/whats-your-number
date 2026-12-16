@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { remainingSharedExpenseEmails } from "@/lib/shared-expense-email-policy";
 
 /** Avisa por correo a la otra persona de un gasto compartido que creó quien llama. */
 export const notifySharedExpense = createServerFn({ method: "POST" })
@@ -27,6 +28,18 @@ export const notifySharedExpense = createServerFn({ method: "POST" })
     if (!others.length) return { sent: false };
 
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+
+    // New partners must receive the first notice too. Cap rolling 24-hour recipients
+    // so the feature cannot be used as an unrestricted email relay.
+    const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+    const { count: recentRecipientCount, error: recipientCountError } = await supabaseAdmin
+      .from("shared_expense_participants")
+      .select("id, shared_expenses!inner(created_by, created_at)", { count: "exact", head: true })
+      .eq("shared_expenses.created_by", userId)
+      .gte("shared_expenses.created_at", since)
+      .neq("expense_id", exp.id)
+      .neq("user_id", userId);
+    let emailAllowance = recipientCountError ? 0 : remainingSharedExpenseEmails(recentRecipientCount);
 
     let sent = false;
     for (const other of others) {
@@ -64,18 +77,8 @@ export const notifySharedExpense = createServerFn({ method: "POST" })
     await supabaseAdmin.from("shared_expense_participants").update({ status: "accepted" })
       .eq("expense_id", exp.id).eq("user_id", other.user_id);
     const { data: prof } = await supabaseAdmin.from("profiles").select("email, full_name").eq("id", other.user_id).maybeSingle();
-    if (!prof?.email) continue;
-
-    // Only email people who have shared an expense with the caller themselves,
-    // so nobody can use the app to email arbitrary accounts.
-    const { data: theirExpenses } = await supabaseAdmin
-      .from("shared_expenses").select("id").eq("created_by", other.user_id).limit(500);
-    const theirIds = (theirExpenses ?? []).map((e) => e.id);
-    if (!theirIds.length) continue;
-    const { count: mutual } = await supabaseAdmin
-      .from("shared_expense_participants").select("id", { count: "exact", head: true })
-      .eq("user_id", userId).in("expense_id", theirIds);
-    if (!mutual) continue;
+    if (!prof?.email || emailAllowance <= 0) continue;
+    emailAllowance -= 1;
 
     const money = (v: number) =>
       new Intl.NumberFormat("es-ES", { style: "currency", currency: exp.currency || "USD" }).format(Number(v));
