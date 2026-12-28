@@ -151,7 +151,7 @@ function ReelPlayer({ scenes, ratio, audio }: { scenes: Scene[]; ratio: string; 
       const dt = (now - last) / 1000;
       last = now;
       setTime((prev) => {
-        const next = prev + dt;
+        const next = audioRef.current ? audioRef.current.currentTime : prev + dt;
         if (next >= total) { setPlaying(false); return total; }
         return next;
       });
@@ -160,6 +160,7 @@ function ReelPlayer({ scenes, ratio, audio }: { scenes: Scene[]; ratio: string; 
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
   }, [playing, total]);
+  useEffect(() => { if (!playing) audioRef.current?.pause(); }, [playing]);
   const t = Math.min(time, total);
   const found = scenes.findIndex((s) => t >= s.from && t < s.to);
   const idx = found >= 0 ? found : Math.max(0, scenes.length - 1);
@@ -172,10 +173,12 @@ function ReelPlayer({ scenes, ratio, audio }: { scenes: Scene[]; ratio: string; 
     if (playing) { el?.pause(); setPlaying(false); return; }
     const start = t >= total ? 0 : t;
     seek(start);
-    void el?.play().catch(() => undefined);
-    setPlaying(true);
+    if (el) {
+      void el.play().then(() => setPlaying(true)).catch(() => {
+        toast.error("No se pudo reproducir la voz. Inténtalo de nuevo.");
+      });
+    } else setPlaying(true);
   };
-  useEffect(() => { if (!playing) audioRef.current?.pause(); }, [playing]);
   return (
     <div className="relative w-full overflow-hidden" style={{ aspectRatio: ratio, background: MOCK.brand }}>
       {scene.image && (
@@ -183,7 +186,7 @@ function ReelPlayer({ scenes, ratio, audio }: { scenes: Scene[]; ratio: string; 
           style={{ transform: `scale(${1 + within * 0.1})` }} />
       )}
       <div className="absolute inset-0" style={{ background: "linear-gradient(180deg, rgba(11,13,19,.35), rgba(11,13,19,.92))" }} />
-      {audio && <audio ref={audioRef} src={audio} preload="auto" />}
+      {audio && <audio ref={audioRef} src={audio} preload="metadata" onEnded={() => { setTime(total); setPlaying(false); }} />}
       <span className="absolute left-2 top-2 flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium text-white" style={{ background: "rgba(0,0,0,.6)" }}>
         <Mic className="h-3 w-3" />{audio ? "Con voz" : "Voz por grabar"}
       </span>
