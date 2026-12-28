@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState, type ReactNode } from "react";
-import { CalendarClock, Check, ChevronLeft, ChevronRight, Copy, Film, Image as ImageIcon, Pause, Play, Plus, Trash2 } from "lucide-react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { CalendarClock, Check, ChevronLeft, ChevronRight, Copy, Film, Image as ImageIcon, Mic, Pause, Play, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 
 import { Panel } from "@/components/page";
@@ -13,13 +13,13 @@ import { supabase } from "@/integrations/supabase/client";
 import type { Json } from "@/integrations/supabase/types";
 import brandLogo from "@/assets/brand-lighthouse-clean.png.asset.json";
 import {
-  NETWORKS, NETWORK_LIMITS, foldCaption, fromLocalInput, parseCaptions, parseImages, parseStoryboard, sceneDuration, toLocalInput,
+  NETWORKS, NETWORK_LIMITS, foldCaption, fromLocalInput, parseCaptions, parseImages, parseReelAudio, parseStoryboard, sceneDuration, toLocalInput,
   type Captions, type Network, type Scene, type Storyboard,
 } from "@/lib/social-pieces";
 
 type Piece = {
   id: string; title: string; kind: string; campaign: string; image_url: string; link_url: string;
-  status: string; captions: Captions; storyboard: Storyboard; images: string[]; scheduled_at: string | null;
+  status: string; captions: Captions; storyboard: Storyboard; images: string[]; scheduled_at: string | null; audio: string;
 };
 type View = "both" | Network;
 
@@ -138,8 +138,9 @@ function InstagramMock({ caption, when, children }: { caption: string; when: str
 const clock = (sec: number) => `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, "0")}`;
 
 /** Reel como vídeo: reproducción continua con barra de tiempo, zoom suave de la imagen y texto que entra en cada escena. */
-function ReelPlayer({ scenes, ratio }: { scenes: Scene[]; ratio: string }) {
+function ReelPlayer({ scenes, ratio, audio }: { scenes: Scene[]; ratio: string; audio: string }) {
   const total = sceneDuration(scenes);
+  const audioRef = useRef<HTMLAudioElement>(null);
   const [time, setTime] = useState(0);
   const [playing, setPlaying] = useState(false);
   useEffect(() => {
@@ -165,7 +166,16 @@ function ReelPlayer({ scenes, ratio }: { scenes: Scene[]; ratio: string }) {
   const scene = scenes[idx];
   if (!scene) return <div className="grid place-items-center p-6 text-xs" style={{ aspectRatio: ratio, color: MOCK.sub }}>Sin escenas</div>;
   const within = Math.min(1, Math.max(0, (t - scene.from) / Math.max(0.1, scene.to - scene.from)));
-  const toggle = () => { if (!playing && t >= total) setTime(0); setPlaying((p) => !p); };
+  const seek = (sec: number) => { setTime(sec); if (audioRef.current) audioRef.current.currentTime = sec; };
+  const toggle = () => {
+    const el = audioRef.current;
+    if (playing) { el?.pause(); setPlaying(false); return; }
+    const start = t >= total ? 0 : t;
+    seek(start);
+    void el?.play().catch(() => undefined);
+    setPlaying(true);
+  };
+  useEffect(() => { if (!playing) audioRef.current?.pause(); }, [playing]);
   return (
     <div className="relative w-full overflow-hidden" style={{ aspectRatio: ratio, background: MOCK.brand }}>
       {scene.image && (
@@ -173,6 +183,10 @@ function ReelPlayer({ scenes, ratio }: { scenes: Scene[]; ratio: string }) {
           style={{ transform: `scale(${1 + within * 0.1})` }} />
       )}
       <div className="absolute inset-0" style={{ background: "linear-gradient(180deg, rgba(11,13,19,.35), rgba(11,13,19,.92))" }} />
+      {audio && <audio ref={audioRef} src={audio} preload="auto" />}
+      <span className="absolute left-2 top-2 flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium text-white" style={{ background: "rgba(0,0,0,.6)" }}>
+        <Mic className="h-3 w-3" />{audio ? "Con voz" : "Voz por grabar"}
+      </span>
       <button type="button" onClick={toggle} aria-label={playing ? "Pausar vídeo" : "Reproducir vídeo"} className="absolute inset-0 grid place-items-center">
         {!playing && (
           <span className="grid h-14 w-14 place-items-center rounded-full text-white" style={{ background: "rgba(0,0,0,.5)" }}>
@@ -183,13 +197,14 @@ function ReelPlayer({ scenes, ratio }: { scenes: Scene[]; ratio: string }) {
       <div key={idx} className="pointer-events-none absolute inset-x-0 bottom-12 space-y-1 p-4 text-white animate-in fade-in slide-in-from-bottom-4 duration-500">
         <div className="text-2xl font-bold leading-tight">{scene.text}</div>
         {scene.support && <div className="text-sm font-medium" style={{ color: "#37d59f" }}>{scene.support}</div>}
+        {scene.voice && <div className="pt-1 text-xs leading-snug opacity-90">«{scene.voice}»</div>}
       </div>
       <div className="absolute inset-x-0 bottom-0 flex items-center gap-2 px-3 py-2 text-white" style={{ background: "linear-gradient(0deg, rgba(0,0,0,.7), rgba(0,0,0,0))" }}>
         <button type="button" onClick={toggle} aria-label={playing ? "Pausar" : "Reproducir"} className="grid h-7 w-7 shrink-0 place-items-center">
           {playing ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
         </button>
         <input type="range" aria-label="Posición del vídeo" min={0} max={total} step={0.1} value={t}
-          onChange={(e) => { setPlaying(false); setTime(Number(e.target.value)); }}
+          onChange={(e) => { setPlaying(false); seek(Number(e.target.value)); }}
           className="h-1 min-w-0 flex-1 cursor-pointer" style={{ accentColor: "#37d59f" }} />
         <span className="shrink-0 text-[11px] tabular-nums">{clock(t)} / {clock(total)}</span>
       </div>
@@ -223,13 +238,14 @@ function StoryboardEditor({ scenes, onChange }: { scenes: Scene[]; onChange: (s:
             <Input aria-label={t("Texto en pantalla", "On-screen text")} placeholder={t("Texto en pantalla", "On-screen text")} value={s.text} onChange={(e) => set(n, { text: e.target.value })} className="h-8 text-sm font-medium" />
             <Input aria-label={t("Texto de apoyo", "Supporting text")} placeholder={t("Texto de apoyo", "Supporting text")} value={s.support} onChange={(e) => set(n, { support: e.target.value })} className="h-8 text-sm" />
             </div>
+            <Textarea aria-label={t("Voz (narración)", "Voice (narration)")} placeholder={t("Voz (narración)", "Voice (narration)")} value={s.voice} onChange={(e) => set(n, { voice: e.target.value })} rows={2} className="text-sm" />
             <Textarea aria-label={t("Qué se ve", "Visual")} placeholder={t("Qué se ve", "Visual")} value={s.visual} onChange={(e) => set(n, { visual: e.target.value })} rows={2} className="text-xs" />
           </div>
         ))}
       </div>
       <Button variant="outline" size="sm" onClick={() => {
         const start = sceneDuration(scenes);
-        onChange([...scenes, { from: start, to: start + 4, text: "", support: "", visual: "", image: "" }]);
+        onChange([...scenes, { from: start, to: start + 4, text: "", support: "", visual: "", image: "", voice: "" }]);
       }}>
         <Plus className="mr-1 h-4 w-4" />{t("Añadir escena", "Add scene")}
       </Button>
@@ -252,7 +268,7 @@ export function AdminSocial() {
         .select("id,title,kind,campaign,image_url,link_url,status,captions,storyboard,images,scheduled_at")
         .order("sort_order").order("created_at").order("id");
       if (error) throw error;
-      return (data ?? []).map((r) => ({ ...r, captions: parseCaptions(r.captions), storyboard: parseStoryboard(r.storyboard), images: parseImages(r.images, r.image_url) }));
+      return (data ?? []).map((r) => ({ ...r, captions: parseCaptions(r.captions), storyboard: parseStoryboard(r.storyboard), images: parseImages(r.images, r.image_url), audio: parseReelAudio(r.storyboard) }));
     },
   });
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -267,7 +283,7 @@ export function AdminSocial() {
       const { error } = await supabase.from("social_pieces").update({
         title: p.title, image_url: p.images[0] ?? "", images: p.images as unknown as NonNullable<Json>, scheduled_at: p.scheduled_at,
         link_url: p.link_url, status: p.nextStatus ?? p.status,
-        captions: p.captions as unknown as NonNullable<Json>, storyboard: p.storyboard as unknown as NonNullable<Json>,
+        captions: p.captions as unknown as NonNullable<Json>, storyboard: { ...p.storyboard, audio: p.audio } as unknown as NonNullable<Json>,
       }).eq("id", p.id);
       if (error) throw error;
     },
@@ -359,7 +375,7 @@ export function AdminSocial() {
                 const { max } = NETWORK_LIMITS[n];
                 const scenes = draft.storyboard[n];
                 const media = draft.kind === "reel"
-                  ? <ReelPlayer scenes={scenes} ratio={REEL_RATIO[n]} />
+                  ? <ReelPlayer scenes={scenes} ratio={REEL_RATIO[n]} audio={draft.audio} />
                   : <Media images={draft.images} ratio="4 / 5" />;
                 return (
                   <section key={n} className="min-w-0 space-y-3" aria-label={NETWORK_NAME[n]}>

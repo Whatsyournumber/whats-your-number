@@ -2,7 +2,7 @@
 export const NETWORKS = ["linkedin", "instagram"] as const;
 export type Network = (typeof NETWORKS)[number];
 
-export type Scene = { from: number; to: number; text: string; support: string; visual: string; image: string };
+export type Scene = { from: number; to: number; text: string; support: string; visual: string; image: string; voice: string };
 export type Captions = Record<Network, string>;
 export type Storyboard = Record<Network, Scene[]>;
 
@@ -30,6 +30,7 @@ function parseScenes(raw: unknown): Scene[] {
     support: str(s["support"]),
     visual: str(s["visual"]),
     image: str(s["image"]),
+    voice: str(s["voice"]),
   }));
 }
 
@@ -68,4 +69,9 @@ export function fromLocalInput(value: string): string | null {
   if (!value) return null;
   const d = new Date(value);
   return Number.isNaN(d.getTime()) ? null : d.toISOString();
+}
+
+/** Narración grabada del reel (un archivo de audio por pieza), guardada junto al storyboard. */
+export function parseReelAudio(raw: unknown): string {
+  return isRecord(raw) ? str(raw["audio"]) : "";
 }
