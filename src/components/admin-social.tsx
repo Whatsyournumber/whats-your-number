@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState, type ReactNode } from "react";
-import { Check, Copy, Film, Image as ImageIcon, Pause, Play, Plus, Trash2 } from "lucide-react";
+import { CalendarClock, Check, ChevronLeft, ChevronRight, Copy, Film, Image as ImageIcon, Pause, Play, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 
 import { Panel } from "@/components/page";
@@ -13,13 +13,13 @@ import { supabase } from "@/integrations/supabase/client";
 import type { Json } from "@/integrations/supabase/types";
 import brandLogo from "@/assets/brand-lighthouse-clean.png.asset.json";
 import {
-  NETWORKS, NETWORK_LIMITS, foldCaption, parseCaptions, parseStoryboard, sceneDuration,
+  NETWORKS, NETWORK_LIMITS, foldCaption, fromLocalInput, parseCaptions, parseImages, parseStoryboard, sceneDuration, toLocalInput,
   type Captions, type Network, type Scene, type Storyboard,
 } from "@/lib/social-pieces";
 
 type Piece = {
   id: string; title: string; kind: string; campaign: string; image_url: string; link_url: string;
-  status: string; captions: Captions; storyboard: Storyboard;
+  status: string; captions: Captions; storyboard: Storyboard; images: string[]; scheduled_at: string | null;
 };
 type View = "both" | Network;
 
@@ -52,24 +52,61 @@ function CaptionText({ text, network }: { text: string; network: Network }) {
   );
 }
 
-function Media({ src, ratio }: { src: string; ratio: string }) {
-  return src ? (
-    <img src={src} alt="" className="block w-full object-cover" style={{ aspectRatio: ratio }} />
-  ) : (
-    <div className="grid w-full place-items-center text-xs" style={{ aspectRatio: ratio, background: "#f0f0f0", color: MOCK.sub }}>
-      Sin imagen
+/** Carrusel del post: una imagen cada vez, con flechas, puntos y contador como en la red. */
+function Media({ images, ratio }: { images: string[]; ratio: string }) {
+  const [i, setI] = useState(0);
+  const idx = Math.min(i, Math.max(0, images.length - 1));
+  const src = images[idx];
+  if (!src) {
+    return (
+      <div className="grid w-full place-items-center text-xs" style={{ aspectRatio: ratio, background: "#f0f0f0", color: MOCK.sub }}>
+        Sin imagen
+      </div>
+    );
+  }
+  const arrow = "absolute top-1/2 grid h-8 w-8 -translate-y-1/2 place-items-center rounded-full text-white";
+  return (
+    <div>
+      <div className="relative">
+        <img src={src} alt="" className="block w-full object-cover" style={{ aspectRatio: ratio }} />
+        {images.length > 1 && (
+          <>
+            <span className="absolute right-2 top-2 rounded-full px-2 py-0.5 text-[11px] font-medium text-white" style={{ background: "rgba(0,0,0,.6)" }}>
+              {idx + 1}/{images.length}
+            </span>
+            {idx > 0 && (
+              <button type="button" aria-label="Imagen anterior" onClick={() => setI(idx - 1)} className={`${arrow} left-2`} style={{ background: "rgba(0,0,0,.55)" }}>
+                <ChevronLeft className="h-4 w-4" />
+              </button>
+            )}
+            {idx < images.length - 1 && (
+              <button type="button" aria-label="Imagen siguiente" onClick={() => setI(idx + 1)} className={`${arrow} right-2`} style={{ background: "rgba(0,0,0,.55)" }}>
+                <ChevronRight className="h-4 w-4" />
+              </button>
+            )}
+          </>
+        )}
+      </div>
+      {images.length > 1 && (
+        <div className="flex justify-center gap-1 py-2">
+          {images.map((_, n) => (
+            <button key={n} type="button" aria-label={`Imagen ${n + 1}`} onClick={() => setI(n)} className="h-1.5 w-1.5 rounded-full"
+              style={{ background: n === idx ? MOCK.link : "#c8c8c8" }} />
+          ))}
+        </div>
+      )}
     </div>
   );
 }
 
-function LinkedInMock({ caption, children }: { caption: string; children: ReactNode }) {
+function LinkedInMock({ caption, when, children }: { caption: string; when: string; children: ReactNode }) {
   return (
     <div className="mx-auto w-full max-w-[400px] overflow-hidden rounded-lg border" style={{ background: MOCK.bg, borderColor: MOCK.line }}>
       <div className="flex items-center gap-2 p-3">
         <Avatar size={44} />
         <div className="min-w-0 leading-tight">
           <div className="truncate text-sm font-semibold" style={{ color: MOCK.text }}>{PAGE_NAME.linkedin}</div>
-          <div className="text-xs" style={{ color: MOCK.sub }}>Página de empresa · Ahora</div>
+          <div className="text-xs" style={{ color: MOCK.sub }}>Página de empresa · {when}</div>
         </div>
       </div>
       <div className="px-3 pb-2"><CaptionText text={caption} network="linkedin" /></div>
@@ -81,7 +118,7 @@ function LinkedInMock({ caption, children }: { caption: string; children: ReactN
   );
 }
 
-function InstagramMock({ caption, children }: { caption: string; children: ReactNode }) {
+function InstagramMock({ caption, when, children }: { caption: string; when: string; children: ReactNode }) {
   return (
     <div className="mx-auto w-full max-w-[400px] overflow-hidden rounded-lg border" style={{ background: MOCK.bg, borderColor: MOCK.line }}>
       <div className="flex items-center gap-2 p-2.5">
@@ -92,6 +129,7 @@ function InstagramMock({ caption, children }: { caption: string; children: React
       <div className="space-y-1.5 p-3">
         <div className="flex gap-3 text-xs font-medium" style={{ color: MOCK.text }}><span>♡ Me gusta</span><span>Comentar</span><span>Enviar</span></div>
         <CaptionText text={caption} network="instagram" />
+        <div className="text-[11px]" style={{ color: MOCK.sub }}>{when}</div>
       </div>
     </div>
   );
@@ -190,10 +228,10 @@ export function AdminSocial() {
     queryKey: ["admin-social-pieces"],
     queryFn: async (): Promise<Piece[]> => {
       const { data, error } = await supabase.from("social_pieces")
-        .select("id,title,kind,campaign,image_url,link_url,status,captions,storyboard")
+        .select("id,title,kind,campaign,image_url,link_url,status,captions,storyboard,images,scheduled_at")
         .order("sort_order").order("created_at").order("id");
       if (error) throw error;
-      return (data ?? []).map((r) => ({ ...r, captions: parseCaptions(r.captions), storyboard: parseStoryboard(r.storyboard) }));
+      return (data ?? []).map((r) => ({ ...r, captions: parseCaptions(r.captions), storyboard: parseStoryboard(r.storyboard), images: parseImages(r.images, r.image_url) }));
     },
   });
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -206,7 +244,8 @@ export function AdminSocial() {
   const save = useMutation({
     mutationFn: async (p: Piece & { nextStatus?: string }) => {
       const { error } = await supabase.from("social_pieces").update({
-        title: p.title, image_url: p.image_url, link_url: p.link_url, status: p.nextStatus ?? p.status,
+        title: p.title, image_url: p.images[0] ?? "", images: p.images as unknown as NonNullable<Json>, scheduled_at: p.scheduled_at,
+        link_url: p.link_url, status: p.nextStatus ?? p.status,
         captions: p.captions as unknown as NonNullable<Json>, storyboard: p.storyboard as unknown as NonNullable<Json>,
       }).eq("id", p.id);
       if (error) throw error;
@@ -234,6 +273,10 @@ export function AdminSocial() {
     onError: () => toast.error(t("No se pudo eliminar", "Could not delete")),
   });
 
+  const whenLabel = (iso: string | null) =>
+    iso
+      ? new Date(iso).toLocaleString(t("es-ES", "en-GB"), { weekday: "short", day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" })
+      : t("Sin fecha", "No date");
   const shown = view === "both" ? NETWORKS : [view];
   const dirty = !!draft && !!selected && JSON.stringify(draft) !== JSON.stringify(selected);
   const copy = async (text: string) => {
@@ -252,7 +295,7 @@ export function AdminSocial() {
               {p.kind === "reel" ? <Film className="h-4 w-4 shrink-0 text-primary" /> : <ImageIcon className="h-4 w-4 shrink-0 text-primary" />}
               <span className="min-w-0 flex-1">
                 <span className="block leading-snug">{p.title}</span>
-                <span className="block text-xs text-muted-foreground">{t(...(STATUS_LABEL[p.status] ?? STATUS_LABEL["draft"]!))}</span>
+                <span className="block text-xs text-muted-foreground">{t(...(STATUS_LABEL[p.status] ?? STATUS_LABEL["draft"]!))} · {whenLabel(p.scheduled_at)}</span>
               </span>
               {p.status !== "draft" && <Check className="h-4 w-4 shrink-0 text-primary" />}
             </button>
@@ -282,9 +325,21 @@ export function AdminSocial() {
                 ))}
               </div>
             </div>
+            <div className="mb-4 flex flex-wrap items-center gap-2 rounded-lg border border-border bg-card px-3 py-2">
+              <CalendarClock className="h-4 w-4 shrink-0 text-primary" />
+              <label htmlFor="social-when" className="text-sm font-medium">{t("Fecha y hora de publicación", "Publish date and time")}</label>
+              <Input id="social-when" type="datetime-local" className="h-8 w-auto" value={toLocalInput(draft.scheduled_at)}
+                onChange={(e) => setDraft({ ...draft, scheduled_at: fromLocalInput(e.target.value) })} />
+              <span className="text-sm text-muted-foreground">{whenLabel(draft.scheduled_at)}</span>
+            </div>
             {draft.kind === "post" && (
-              <Input className="mb-4" aria-label={t("Enlace de la imagen", "Image link")} placeholder={t("Enlace de la imagen", "Image link")}
-                value={draft.image_url} onChange={(e) => setDraft({ ...draft, image_url: e.target.value })} />
+              <div className="mb-4 space-y-1">
+                <label htmlFor="social-images" className="text-xs font-semibold uppercase text-muted-foreground">
+                  {t("Imágenes del post, una por línea y en orden", "Post images, one per line, in order")} · {draft.images.length}
+                </label>
+                <Textarea id="social-images" rows={Math.min(8, Math.max(2, draft.images.length + 1))} className="font-mono text-xs" value={draft.images.join("\n")}
+                  onChange={(e) => setDraft({ ...draft, images: e.target.value.split("\n").map((l) => l.trim()).filter(Boolean) })} />
+              </div>
             )}
 
             <div className={`grid gap-6 ${shown.length > 1 ? "xl:grid-cols-2" : ""}`}>
@@ -294,7 +349,7 @@ export function AdminSocial() {
                 const scenes = draft.storyboard[n];
                 const media = draft.kind === "reel"
                   ? <ReelPlayer scenes={scenes} ratio={REEL_RATIO[n]} />
-                  : <Media src={draft.image_url} ratio="4 / 5" />;
+                  : <Media images={draft.images} ratio="4 / 5" />;
                 return (
                   <section key={n} className="min-w-0 space-y-3" aria-label={NETWORK_NAME[n]}>
                     <div className="flex items-baseline justify-between gap-2">
@@ -304,7 +359,7 @@ export function AdminSocial() {
                       )}
                     </div>
                     <div className="rounded-xl bg-muted/40 p-3">
-                      {n === "linkedin" ? <LinkedInMock caption={caption}>{media}</LinkedInMock> : <InstagramMock caption={caption}>{media}</InstagramMock>}
+                      {n === "linkedin" ? <LinkedInMock caption={caption} when={whenLabel(draft.scheduled_at)}>{media}</LinkedInMock> : <InstagramMock caption={caption} when={whenLabel(draft.scheduled_at)}>{media}</InstagramMock>}
                     </div>
                     <div className="space-y-1">
                       <Textarea aria-label={`${t("Texto para", "Text for")} ${NETWORK_NAME[n]}`} rows={8} value={caption}

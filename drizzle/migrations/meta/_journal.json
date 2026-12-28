@@ -113,6 +113,13 @@
       "when": 1798497928304,
       "tag": "0015_social_pieces_policy_initplan",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1798498629668,
+      "tag": "0016_social_pieces_images_schedule",
+      "breakpoints": true
     }
   ]
 }

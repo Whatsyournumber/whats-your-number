@@ -1597,8 +1597,10 @@ export type Database = {
           created_at: string
           id: string
           image_url: string
+          images: NonNullable<Json>
           kind: string
           link_url: string
+          scheduled_at: string | null
           sort_order: number
           status: string
           storyboard: NonNullable<Json>
@@ -1612,8 +1614,10 @@ export type Database = {
           created_at?: string
           id?: string
           image_url?: string
+          images?: NonNullable<Json>
           kind?: string
           link_url?: string
+          scheduled_at?: string | null
           sort_order?: number
           status?: string
           storyboard?: NonNullable<Json>
@@ -1626,8 +1630,10 @@ export type Database = {
           created_at?: string
           id?: string
           image_url?: string
+          images?: NonNullable<Json>
           kind?: string
           link_url?: string
+          scheduled_at?: string | null
           sort_order?: number
           status?: string
           storyboard?: NonNullable<Json>
