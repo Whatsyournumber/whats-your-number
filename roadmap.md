@@ -77,3 +77,4 @@
 - [x] Perfil extra de hijos: el botón ya no abre el pago; lleva al registro gratis en la página de precios.
 
 - [ ] Preparar carrusel y reel animado del artículo de los cinco boring businesses para LinkedIn e Instagram; publicación pendiente de aprobación y conexión de Instagram.
+- [ ] LinkedIn (página What is Your Number): Buffer conectado; falta que Oscar apruebe la primera publicación del artículo de boring businesses y su fecha.
