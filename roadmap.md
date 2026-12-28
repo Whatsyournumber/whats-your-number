@@ -75,3 +75,5 @@
 - [x] Añadir tipos habituales de pasivo al selector: préstamo, TDC, hipoteca y otras deudas comunes.
 - [x] Registro gratis: la prueba de 14 días concede el plan que la persona eligió (Pro, Inversor o Familiar) en lugar de siempre Pro.
 - [x] Perfil extra de hijos: el botón ya no abre el pago; lleva al registro gratis en la página de precios.
+
+- [ ] Preparar carrusel y reel animado del artículo de los cinco boring businesses para LinkedIn e Instagram; publicación pendiente de aprobación y conexión de Instagram.
