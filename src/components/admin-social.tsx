@@ -135,43 +135,64 @@ function InstagramMock({ caption, when, children }: { caption: string; when: str
   );
 }
 
-/** Reproductor del storyboard: muestra cada escena con su texto en el formato de la red. */
+const clock = (sec: number) => `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, "0")}`;
+
+/** Reel como vídeo: reproducción continua con barra de tiempo, zoom suave de la imagen y texto que entra en cada escena. */
 function ReelPlayer({ scenes, ratio }: { scenes: Scene[]; ratio: string }) {
-  const [i, setI] = useState(0);
+  const total = sceneDuration(scenes);
+  const [time, setTime] = useState(0);
   const [playing, setPlaying] = useState(false);
-  const idx = Math.min(i, Math.max(0, scenes.length - 1));
-  const scene = scenes[idx];
   useEffect(() => {
-    if (!playing || !scene) return;
-    const ms = Math.max(1, scene.to - scene.from) * 1000;
-    const id = setTimeout(() => {
-      if (idx >= scenes.length - 1) setPlaying(false);
-      else setI(idx + 1);
-    }, ms);
-    return () => clearTimeout(id);
-  }, [playing, idx, scene, scenes.length]);
+    if (!playing) return;
+    let raf = 0;
+    let last = performance.now();
+    const tick = (now: number) => {
+      const dt = (now - last) / 1000;
+      last = now;
+      setTime((prev) => {
+        const next = prev + dt;
+        if (next >= total) { setPlaying(false); return total; }
+        return next;
+      });
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [playing, total]);
+  const t = Math.min(time, total);
+  const found = scenes.findIndex((s) => t >= s.from && t < s.to);
+  const idx = found >= 0 ? found : Math.max(0, scenes.length - 1);
+  const scene = scenes[idx];
   if (!scene) return <div className="grid place-items-center p-6 text-xs" style={{ aspectRatio: ratio, color: MOCK.sub }}>Sin escenas</div>;
+  const within = Math.min(1, Math.max(0, (t - scene.from) / Math.max(0.1, scene.to - scene.from)));
+  const toggle = () => { if (!playing && t >= total) setTime(0); setPlaying((p) => !p); };
   return (
     <div className="relative w-full overflow-hidden" style={{ aspectRatio: ratio, background: MOCK.brand }}>
-      {scene.image && <img src={scene.image} alt="" className="absolute inset-0 h-full w-full object-cover opacity-80" />}
-      <div className="absolute inset-0" style={{ background: "linear-gradient(180deg, rgba(11,13,19,.35), rgba(11,13,19,.9))" }} />
-      <div className="absolute inset-x-0 top-0 flex gap-1 p-2">
-        {scenes.map((s, n) => (
-          <button key={n} type="button" aria-label={`Escena ${n + 1}`} onClick={() => { setI(n); setPlaying(false); }}
-            className="h-1 flex-1 rounded-full" style={{ background: n <= idx ? "#37d59f" : "rgba(255,255,255,.3)" }} />
-        ))}
-      </div>
-      <div className="absolute inset-x-0 bottom-0 space-y-1 p-4 text-white">
-        <div className="text-[11px] opacity-80">{scene.from}–{scene.to} s · Escena {idx + 1} de {scenes.length}</div>
-        <div className="text-xl font-bold leading-tight">{scene.text}</div>
-        {scene.support && <div className="text-sm" style={{ color: "#37d59f" }}>{scene.support}</div>}
-      </div>
-      <button type="button" onClick={() => { if (!playing && idx >= scenes.length - 1) setI(0); setPlaying((p) => !p); }}
-        aria-label={playing ? "Pausar" : "Reproducir"}
-        className="absolute left-1/2 top-1/2 grid h-12 w-12 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full text-white"
-        style={{ background: "rgba(0,0,0,.45)" }}>
-        {playing ? <Pause className="h-5 w-5" /> : <Play className="h-5 w-5" />}
+      {scene.image && (
+        <img key={idx} src={scene.image} alt="" className="absolute inset-0 h-full w-full object-cover opacity-80 animate-in fade-in duration-500"
+          style={{ transform: `scale(${1 + within * 0.1})` }} />
+      )}
+      <div className="absolute inset-0" style={{ background: "linear-gradient(180deg, rgba(11,13,19,.35), rgba(11,13,19,.92))" }} />
+      <button type="button" onClick={toggle} aria-label={playing ? "Pausar vídeo" : "Reproducir vídeo"} className="absolute inset-0 grid place-items-center">
+        {!playing && (
+          <span className="grid h-14 w-14 place-items-center rounded-full text-white" style={{ background: "rgba(0,0,0,.5)" }}>
+            <Play className="h-6 w-6" />
+          </span>
+        )}
       </button>
+      <div key={idx} className="pointer-events-none absolute inset-x-0 bottom-12 space-y-1 p-4 text-white animate-in fade-in slide-in-from-bottom-4 duration-500">
+        <div className="text-2xl font-bold leading-tight">{scene.text}</div>
+        {scene.support && <div className="text-sm font-medium" style={{ color: "#37d59f" }}>{scene.support}</div>}
+      </div>
+      <div className="absolute inset-x-0 bottom-0 flex items-center gap-2 px-3 py-2 text-white" style={{ background: "linear-gradient(0deg, rgba(0,0,0,.7), rgba(0,0,0,0))" }}>
+        <button type="button" onClick={toggle} aria-label={playing ? "Pausar" : "Reproducir"} className="grid h-7 w-7 shrink-0 place-items-center">
+          {playing ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
+        </button>
+        <input type="range" aria-label="Posición del vídeo" min={0} max={total} step={0.1} value={t}
+          onChange={(e) => { setPlaying(false); setTime(Number(e.target.value)); }}
+          className="h-1 min-w-0 flex-1 cursor-pointer" style={{ accentColor: "#37d59f" }} />
+        <span className="shrink-0 text-[11px] tabular-nums">{clock(t)} / {clock(total)}</span>
+      </div>
     </div>
   );
 }
@@ -310,7 +331,7 @@ export function AdminSocial() {
       {draft && selected ? (
         <div className="min-w-0 space-y-4">
           <Panel
-            title={draft.kind === "reel" ? t("Storyboard del reel", "Reel storyboard") : t("Vista previa del post", "Post preview")}
+            title={draft.kind === "reel" ? t("Vista previa del reel", "Reel preview") : t("Vista previa del post", "Post preview")}
             description={t("Simulación aproximada; el aspecto final depende de cada red", "Approximate simulation; the final look depends on each network")}
             actions={<Badge variant={selected.status === "draft" ? "secondary" : "default"}>{t(...(STATUS_LABEL[selected.status] ?? STATUS_LABEL["draft"]!))}</Badge>}
           >
@@ -332,16 +353,6 @@ export function AdminSocial() {
                 onChange={(e) => setDraft({ ...draft, scheduled_at: fromLocalInput(e.target.value) })} />
               <span className="text-sm text-muted-foreground">{whenLabel(draft.scheduled_at)}</span>
             </div>
-            {draft.kind === "post" && (
-              <div className="mb-4 space-y-1">
-                <label htmlFor="social-images" className="text-xs font-semibold uppercase text-muted-foreground">
-                  {t("Imágenes del post, una por línea y en orden", "Post images, one per line, in order")} · {draft.images.length}
-                </label>
-                <Textarea id="social-images" rows={Math.min(8, Math.max(2, draft.images.length + 1))} className="font-mono text-xs" value={draft.images.join("\n")}
-                  onChange={(e) => setDraft({ ...draft, images: e.target.value.split("\n").map((l) => l.trim()).filter(Boolean) })} />
-              </div>
-            )}
-
             <div className={`grid gap-6 ${shown.length > 1 ? "xl:grid-cols-2" : ""}`}>
               {shown.map((n) => {
                 const caption = draft.captions[n];
@@ -372,7 +383,12 @@ export function AdminSocial() {
                       </div>
                     </div>
                     {draft.kind === "reel" && (
-                      <StoryboardEditor scenes={scenes} onChange={(s) => setDraft({ ...draft, storyboard: { ...draft.storyboard, [n]: s } })} />
+                      <details className="rounded-lg border border-border">
+                        <summary className="cursor-pointer px-3 py-2 text-sm font-medium">{t("Editar escenas del vídeo", "Edit video scenes")}</summary>
+                        <div className="p-3 pt-0">
+                          <StoryboardEditor scenes={scenes} onChange={(s) => setDraft({ ...draft, storyboard: { ...draft.storyboard, [n]: s } })} />
+                        </div>
+                      </details>
                     )}
                   </section>
                 );

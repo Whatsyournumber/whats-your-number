@@ -81,3 +81,4 @@
 
 - [x] Panel de control: pestaña «Redes» con vista previa de posts por red (LinkedIn e Instagram), storyboard de reels por red y aprobación de cada pieza.
 - [x] Redes: un solo post de 7 imágenes (intro, 5 negocios, cierre) en carrusel y fecha y hora de publicación visibles por pieza.
+- [x] Redes: quitar el cuadro de enlaces de imágenes y mostrar los reels como vídeo reproducible con barra de tiempo.
