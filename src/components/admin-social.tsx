@@ -1,0 +1,353 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useState, type ReactNode } from "react";
+import { Check, Copy, Film, Image as ImageIcon, Pause, Play, Plus, Trash2 } from "lucide-react";
+import { toast } from "sonner";
+
+import { Panel } from "@/components/page";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { useT } from "@/hooks/use-language";
+import { supabase } from "@/integrations/supabase/client";
+import type { Json } from "@/integrations/supabase/types";
+import brandLogo from "@/assets/brand-lighthouse-clean.png.asset.json";
+import {
+  NETWORKS, NETWORK_LIMITS, foldCaption, parseCaptions, parseStoryboard, sceneDuration,
+  type Captions, type Network, type Scene, type Storyboard,
+} from "@/lib/social-pieces";
+
+type Piece = {
+  id: string; title: string; kind: string; campaign: string; image_url: string; link_url: string;
+  status: string; captions: Captions; storyboard: Storyboard;
+};
+type View = "both" | Network;
+
+const NETWORK_NAME: Record<Network, string> = { linkedin: "LinkedIn", instagram: "Instagram" };
+const PAGE_NAME: Record<Network, string> = { linkedin: "What is Your Number", instagram: "whatis.your.number" };
+// Marcos que imitan cada red: colores propios de LinkedIn e Instagram, no del tema de la app.
+const MOCK = { bg: "#ffffff", text: "#191919", sub: "#666666", line: "#e6e6e6", link: "#0a66c2", brand: "#0b0d13" };
+
+function Avatar({ size = 40 }: { size?: number }) {
+  return (
+    <span className="grid shrink-0 place-items-center rounded-full" style={{ width: size, height: size, background: MOCK.brand }}>
+      <img src={brandLogo.url} alt="" style={{ width: size * 0.62, height: size * 0.62, objectFit: "contain" }} />
+    </span>
+  );
+}
+
+function CaptionText({ text, network }: { text: string; network: Network }) {
+  const [open, setOpen] = useState(false);
+  const { head, folded } = foldCaption(text, network);
+  return (
+    <p className="whitespace-pre-wrap break-words text-[13px] leading-snug" style={{ color: MOCK.text }}>
+      {network === "instagram" && <b className="mr-1">{PAGE_NAME.instagram}</b>}
+      {open || !folded ? text : head}
+      {folded && (
+        <button type="button" onClick={() => setOpen((o) => !o)} className="ml-1 font-medium" style={{ color: MOCK.sub }}>
+          {open ? "ver menos" : network === "linkedin" ? "ver más" : "más"}
+        </button>
+      )}
+    </p>
+  );
+}
+
+function Media({ src, ratio }: { src: string; ratio: string }) {
+  return src ? (
+    <img src={src} alt="" className="block w-full object-cover" style={{ aspectRatio: ratio }} />
+  ) : (
+    <div className="grid w-full place-items-center text-xs" style={{ aspectRatio: ratio, background: "#f0f0f0", color: MOCK.sub }}>
+      Sin imagen
+    </div>
+  );
+}
+
+function LinkedInMock({ caption, children }: { caption: string; children: ReactNode }) {
+  return (
+    <div className="mx-auto w-full max-w-[400px] overflow-hidden rounded-lg border" style={{ background: MOCK.bg, borderColor: MOCK.line }}>
+      <div className="flex items-center gap-2 p-3">
+        <Avatar size={44} />
+        <div className="min-w-0 leading-tight">
+          <div className="truncate text-sm font-semibold" style={{ color: MOCK.text }}>{PAGE_NAME.linkedin}</div>
+          <div className="text-xs" style={{ color: MOCK.sub }}>Página de empresa · Ahora</div>
+        </div>
+      </div>
+      <div className="px-3 pb-2"><CaptionText text={caption} network="linkedin" /></div>
+      {children}
+      <div className="grid grid-cols-4 border-t px-1 py-2 text-center text-[11px] font-medium" style={{ borderColor: MOCK.line, color: MOCK.sub }}>
+        <span>Recomendar</span><span>Comentar</span><span>Compartir</span><span>Enviar</span>
+      </div>
+    </div>
+  );
+}
+
+function InstagramMock({ caption, children }: { caption: string; children: ReactNode }) {
+  return (
+    <div className="mx-auto w-full max-w-[400px] overflow-hidden rounded-lg border" style={{ background: MOCK.bg, borderColor: MOCK.line }}>
+      <div className="flex items-center gap-2 p-2.5">
+        <Avatar size={32} />
+        <div className="truncate text-sm font-semibold" style={{ color: MOCK.text }}>{PAGE_NAME.instagram}</div>
+      </div>
+      {children}
+      <div className="space-y-1.5 p-3">
+        <div className="flex gap-3 text-xs font-medium" style={{ color: MOCK.text }}><span>♡ Me gusta</span><span>Comentar</span><span>Enviar</span></div>
+        <CaptionText text={caption} network="instagram" />
+      </div>
+    </div>
+  );
+}
+
+/** Reproductor del storyboard: muestra cada escena con su texto en el formato de la red. */
+function ReelPlayer({ scenes, ratio }: { scenes: Scene[]; ratio: string }) {
+  const [i, setI] = useState(0);
+  const [playing, setPlaying] = useState(false);
+  const idx = Math.min(i, Math.max(0, scenes.length - 1));
+  const scene = scenes[idx];
+  useEffect(() => {
+    if (!playing || !scene) return;
+    const ms = Math.max(1, scene.to - scene.from) * 1000;
+    const id = setTimeout(() => {
+      if (idx >= scenes.length - 1) setPlaying(false);
+      else setI(idx + 1);
+    }, ms);
+    return () => clearTimeout(id);
+  }, [playing, idx, scene, scenes.length]);
+  if (!scene) return <div className="grid place-items-center p-6 text-xs" style={{ aspectRatio: ratio, color: MOCK.sub }}>Sin escenas</div>;
+  return (
+    <div className="relative w-full overflow-hidden" style={{ aspectRatio: ratio, background: MOCK.brand }}>
+      {scene.image && <img src={scene.image} alt="" className="absolute inset-0 h-full w-full object-cover opacity-80" />}
+      <div className="absolute inset-0" style={{ background: "linear-gradient(180deg, rgba(11,13,19,.35), rgba(11,13,19,.9))" }} />
+      <div className="absolute inset-x-0 top-0 flex gap-1 p-2">
+        {scenes.map((s, n) => (
+          <button key={n} type="button" aria-label={`Escena ${n + 1}`} onClick={() => { setI(n); setPlaying(false); }}
+            className="h-1 flex-1 rounded-full" style={{ background: n <= idx ? "#37d59f" : "rgba(255,255,255,.3)" }} />
+        ))}
+      </div>
+      <div className="absolute inset-x-0 bottom-0 space-y-1 p-4 text-white">
+        <div className="text-[11px] opacity-80">{scene.from}–{scene.to} s · Escena {idx + 1} de {scenes.length}</div>
+        <div className="text-xl font-bold leading-tight">{scene.text}</div>
+        {scene.support && <div className="text-sm" style={{ color: "#37d59f" }}>{scene.support}</div>}
+      </div>
+      <button type="button" onClick={() => { if (!playing && idx >= scenes.length - 1) setI(0); setPlaying((p) => !p); }}
+        aria-label={playing ? "Pausar" : "Reproducir"}
+        className="absolute left-1/2 top-1/2 grid h-12 w-12 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full text-white"
+        style={{ background: "rgba(0,0,0,.45)" }}>
+        {playing ? <Pause className="h-5 w-5" /> : <Play className="h-5 w-5" />}
+      </button>
+    </div>
+  );
+}
+
+const REEL_RATIO: Record<Network, string> = { linkedin: "4 / 5", instagram: "9 / 16" };
+
+function StoryboardEditor({ scenes, onChange }: { scenes: Scene[]; onChange: (s: Scene[]) => void }) {
+  const t = useT();
+  const set = (n: number, patch: Partial<Scene>) => onChange(scenes.map((s, k) => (k === n ? { ...s, ...patch } : s)));
+  return (
+    <div className="space-y-2">
+      <div className="grid gap-2">
+        {scenes.map((s, n) => (
+          <div key={n} className="space-y-2 rounded-lg border border-border bg-card p-3">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold uppercase text-muted-foreground">{t("Escena", "Scene")} {n + 1}</span>
+              <div className="flex items-center gap-1 text-xs text-muted-foreground">
+                <Input type="number" aria-label={t("Inicio (s)", "Start (s)")} value={s.from} onChange={(e) => set(n, { from: Number(e.target.value) || 0 })} className="h-7 w-14 px-2 text-xs" />
+                –
+                <Input type="number" aria-label={t("Fin (s)", "End (s)")} value={s.to} onChange={(e) => set(n, { to: Number(e.target.value) || 0 })} className="h-7 w-14 px-2 text-xs" />
+                s
+                <Button variant="ghost" size="icon" className="h-7 w-7" aria-label={t("Quitar escena", "Remove scene")} onClick={() => onChange(scenes.filter((_, k) => k !== n))}>
+                  <Trash2 className="h-3.5 w-3.5" />
+                </Button>
+              </div>
+            </div>
+            <div className="grid gap-2">
+            <Input aria-label={t("Texto en pantalla", "On-screen text")} placeholder={t("Texto en pantalla", "On-screen text")} value={s.text} onChange={(e) => set(n, { text: e.target.value })} className="h-8 text-sm font-medium" />
+            <Input aria-label={t("Texto de apoyo", "Supporting text")} placeholder={t("Texto de apoyo", "Supporting text")} value={s.support} onChange={(e) => set(n, { support: e.target.value })} className="h-8 text-sm" />
+            </div>
+            <Textarea aria-label={t("Qué se ve", "Visual")} placeholder={t("Qué se ve", "Visual")} value={s.visual} onChange={(e) => set(n, { visual: e.target.value })} rows={2} className="text-xs" />
+          </div>
+        ))}
+      </div>
+      <Button variant="outline" size="sm" onClick={() => {
+        const start = sceneDuration(scenes);
+        onChange([...scenes, { from: start, to: start + 4, text: "", support: "", visual: "", image: "" }]);
+      }}>
+        <Plus className="mr-1 h-4 w-4" />{t("Añadir escena", "Add scene")}
+      </Button>
+    </div>
+  );
+}
+
+const STATUS_LABEL: Record<string, [string, string]> = {
+  draft: ["Borrador", "Draft"], approved: ["Aprobada", "Approved"], published: ["Publicada", "Published"],
+};
+
+/** Redes: vista previa de cada post por red social y storyboard de los reels, con aprobación. */
+export function AdminSocial() {
+  const t = useT();
+  const qc = useQueryClient();
+  const { data: pieces = [], isLoading } = useQuery({
+    queryKey: ["admin-social-pieces"],
+    queryFn: async (): Promise<Piece[]> => {
+      const { data, error } = await supabase.from("social_pieces")
+        .select("id,title,kind,campaign,image_url,link_url,status,captions,storyboard")
+        .order("sort_order").order("created_at").order("id");
+      if (error) throw error;
+      return (data ?? []).map((r) => ({ ...r, captions: parseCaptions(r.captions), storyboard: parseStoryboard(r.storyboard) }));
+    },
+  });
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [draft, setDraft] = useState<Piece | null>(null);
+  const [view, setView] = useState<View>("both");
+  const selected = pieces.find((p) => p.id === selectedId) ?? pieces[0] ?? null;
+  useEffect(() => { setDraft(selected); }, [selected]);
+
+  const refresh = () => qc.invalidateQueries({ queryKey: ["admin-social-pieces"] });
+  const save = useMutation({
+    mutationFn: async (p: Piece & { nextStatus?: string }) => {
+      const { error } = await supabase.from("social_pieces").update({
+        title: p.title, image_url: p.image_url, link_url: p.link_url, status: p.nextStatus ?? p.status,
+        captions: p.captions as unknown as NonNullable<Json>, storyboard: p.storyboard as unknown as NonNullable<Json>,
+      }).eq("id", p.id);
+      if (error) throw error;
+    },
+    onSuccess: () => { toast.success(t("Guardado", "Saved")); void refresh(); },
+    onError: () => toast.error(t("No se pudo guardar", "Could not save")),
+  });
+  const create = useMutation({
+    mutationFn: async (kind: "post" | "reel") => {
+      const { data, error } = await supabase.from("social_pieces")
+        .insert({ title: kind === "post" ? t("Nuevo post", "New post") : t("Nuevo reel", "New reel"), kind, sort_order: pieces.length + 1 })
+        .select("id").single();
+      if (error) throw error;
+      return data.id;
+    },
+    onSuccess: (id) => { setSelectedId(id); void refresh(); },
+    onError: () => toast.error(t("No se pudo crear", "Could not create")),
+  });
+  const remove = useMutation({
+    mutationFn: async (id: string) => {
+      const { error } = await supabase.from("social_pieces").delete().eq("id", id);
+      if (error) throw error;
+    },
+    onSuccess: () => { setSelectedId(null); void refresh(); },
+    onError: () => toast.error(t("No se pudo eliminar", "Could not delete")),
+  });
+
+  const shown = view === "both" ? NETWORKS : [view];
+  const dirty = !!draft && !!selected && JSON.stringify(draft) !== JSON.stringify(selected);
+  const copy = async (text: string) => {
+    await navigator.clipboard.writeText(text);
+    toast.success(t("Texto copiado", "Text copied"));
+  };
+
+  return (
+    <div className="grid gap-4 lg:grid-cols-[300px_minmax(0,1fr)]">
+      <Panel title={t("Piezas", "Pieces")} description={t("Posts y reels por aprobar", "Posts and reels to approve")}>
+        <div className="space-y-1">
+          {isLoading && <p className="text-sm text-muted-foreground">{t("Cargando", "Loading")}</p>}
+          {pieces.map((p) => (
+            <button key={p.id} type="button" onClick={() => setSelectedId(p.id)}
+              className={`flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-sm transition-colors hover:bg-muted ${selected?.id === p.id ? "bg-muted" : ""}`}>
+              {p.kind === "reel" ? <Film className="h-4 w-4 shrink-0 text-primary" /> : <ImageIcon className="h-4 w-4 shrink-0 text-primary" />}
+              <span className="min-w-0 flex-1">
+                <span className="block leading-snug">{p.title}</span>
+                <span className="block text-xs text-muted-foreground">{t(...(STATUS_LABEL[p.status] ?? STATUS_LABEL["draft"]!))}</span>
+              </span>
+              {p.status !== "draft" && <Check className="h-4 w-4 shrink-0 text-primary" />}
+            </button>
+          ))}
+        </div>
+        <div className="mt-3 flex gap-2">
+          <Button variant="outline" size="sm" className="flex-1" onClick={() => create.mutate("post")}><Plus className="mr-1 h-4 w-4" />Post</Button>
+          <Button variant="outline" size="sm" className="flex-1" onClick={() => create.mutate("reel")}><Plus className="mr-1 h-4 w-4" />Reel</Button>
+        </div>
+      </Panel>
+
+      {draft && selected ? (
+        <div className="min-w-0 space-y-4">
+          <Panel
+            title={draft.kind === "reel" ? t("Storyboard del reel", "Reel storyboard") : t("Vista previa del post", "Post preview")}
+            description={t("Simulación aproximada; el aspecto final depende de cada red", "Approximate simulation; the final look depends on each network")}
+            actions={<Badge variant={selected.status === "draft" ? "secondary" : "default"}>{t(...(STATUS_LABEL[selected.status] ?? STATUS_LABEL["draft"]!))}</Badge>}
+          >
+            <div className="mb-4 grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto]">
+              <Input aria-label={t("Título", "Title")} value={draft.title} onChange={(e) => setDraft({ ...draft, title: e.target.value })} />
+              <div className="flex gap-1 rounded-md bg-muted p-1">
+                {(["both", ...NETWORKS] as View[]).map((v) => (
+                  <button key={v} type="button" onClick={() => setView(v)}
+                    className={`rounded px-3 py-1 text-sm ${view === v ? "bg-background font-medium shadow-xs" : "text-muted-foreground"}`}>
+                    {v === "both" ? t("Ambas", "Both") : NETWORK_NAME[v]}
+                  </button>
+                ))}
+              </div>
+            </div>
+            {draft.kind === "post" && (
+              <Input className="mb-4" aria-label={t("Enlace de la imagen", "Image link")} placeholder={t("Enlace de la imagen", "Image link")}
+                value={draft.image_url} onChange={(e) => setDraft({ ...draft, image_url: e.target.value })} />
+            )}
+
+            <div className={`grid gap-6 ${shown.length > 1 ? "xl:grid-cols-2" : ""}`}>
+              {shown.map((n) => {
+                const caption = draft.captions[n];
+                const { max } = NETWORK_LIMITS[n];
+                const scenes = draft.storyboard[n];
+                const media = draft.kind === "reel"
+                  ? <ReelPlayer scenes={scenes} ratio={REEL_RATIO[n]} />
+                  : <Media src={draft.image_url} ratio="4 / 5" />;
+                return (
+                  <section key={n} className="min-w-0 space-y-3" aria-label={NETWORK_NAME[n]}>
+                    <div className="flex items-baseline justify-between gap-2">
+                      <h3 className="text-sm font-semibold">{NETWORK_NAME[n]}</h3>
+                      {draft.kind === "reel" && (
+                        <span className="text-xs text-muted-foreground">{scenes.length} {t("escenas", "scenes")} · {sceneDuration(scenes)} s · {REEL_RATIO[n].replace(" / ", ":")}</span>
+                      )}
+                    </div>
+                    <div className="rounded-xl bg-muted/40 p-3">
+                      {n === "linkedin" ? <LinkedInMock caption={caption}>{media}</LinkedInMock> : <InstagramMock caption={caption}>{media}</InstagramMock>}
+                    </div>
+                    <div className="space-y-1">
+                      <Textarea aria-label={`${t("Texto para", "Text for")} ${NETWORK_NAME[n]}`} rows={8} value={caption}
+                        onChange={(e) => setDraft({ ...draft, captions: { ...draft.captions, [n]: e.target.value } })} />
+                      <div className="flex items-center justify-between text-xs">
+                        <span className={caption.length > max ? "text-destructive" : "text-muted-foreground"}>
+                          {caption.length} / {max} {t("caracteres", "characters")}
+                        </span>
+                        <Button variant="ghost" size="sm" className="h-7" onClick={() => void copy(caption)}><Copy className="mr-1 h-3.5 w-3.5" />{t("Copiar", "Copy")}</Button>
+                      </div>
+                    </div>
+                    {draft.kind === "reel" && (
+                      <StoryboardEditor scenes={scenes} onChange={(s) => setDraft({ ...draft, storyboard: { ...draft.storyboard, [n]: s } })} />
+                    )}
+                  </section>
+                );
+              })}
+            </div>
+          </Panel>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <Button disabled={!dirty || save.isPending} onClick={() => save.mutate(draft)}>{t("Guardar cambios", "Save changes")}</Button>
+            {selected.status === "draft" ? (
+              <Button variant="outline" disabled={save.isPending} onClick={() => save.mutate({ ...draft, nextStatus: "approved" })}>
+                <Check className="mr-1 h-4 w-4" />{t("Aprobar pieza", "Approve piece")}
+              </Button>
+            ) : (
+              <Button variant="outline" disabled={save.isPending} onClick={() => save.mutate({ ...draft, nextStatus: "draft" })}>
+                {t("Volver a borrador", "Back to draft")}
+              </Button>
+            )}
+            <Button variant="ghost" className="ml-auto text-destructive" disabled={remove.isPending}
+              onClick={() => { if (window.confirm(t("¿Eliminar esta pieza?", "Delete this piece?"))) remove.mutate(selected.id); }}>
+              <Trash2 className="mr-1 h-4 w-4" />{t("Eliminar", "Delete")}
+            </Button>
+          </div>
+          <p className="text-xs text-muted-foreground">
+            {t("Aprobar no publica nada: solo marca la pieza como lista para programarla.", "Approving does not publish anything: it only marks the piece as ready to schedule.")}
+          </p>
+        </div>
+      ) : (
+        !isLoading && <Panel title={t("Sin piezas", "No pieces")}><p className="text-sm text-muted-foreground">{t("Crea un post o un reel para empezar.", "Create a post or a reel to get started.")}</p></Panel>
+      )}
+    </div>
+  );
+}

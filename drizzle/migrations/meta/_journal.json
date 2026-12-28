@@ -99,6 +99,20 @@
       "when": 1796935974710,
       "tag": "0013_harden_roles_affiliates_shared",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1798497913572,
+      "tag": "0014_create_social_pieces",
+      "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "7",
+      "when": 1798497928304,
+      "tag": "0015_social_pieces_policy_initplan",
+      "breakpoints": true
     }
   ]
 }

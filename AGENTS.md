@@ -46,3 +46,5 @@ Currency edits in My Profile are draft-only for both profile and holdings; persi
 
 Portfolio liquidity uses the shared holdings through portfolioLiquidity regardless of creation-screen notes, so net-worth cash and bank balances appear without duplicated records.
 - Quoted ETF/stock positions resolve the missing one of units, initial investment and entry price in `src/lib/quoted-position.ts` (purchase-date close as price fallback), so Portafolio and Patrimonio dialogs save consistent holdings.
+
+Social content pieces (posts and reel storyboards, captions per network) live in the admin-only `social_pieces` table and are reviewed in the admin "Redes" tab; approving there only changes status and never publishes.

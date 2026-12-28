@@ -6,6 +6,7 @@ import { toast } from "sonner";
 
 import { PageHeader, PageShell, Panel } from "@/components/page";
 import { AdminFunnel } from "@/components/admin-funnel";
+import { AdminSocial } from "@/components/admin-social";
 import { KpiCard } from "@/components/kpi-card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -428,8 +429,13 @@ function AdminPage() {
             <TabsTrigger value="promos" className="shrink-0">{t("Invitaciones", "Invites")}</TabsTrigger>
             <TabsTrigger value="affiliates" className="shrink-0">{t("Afiliados", "Affiliates")}</TabsTrigger>
             <TabsTrigger value="funnel" className="shrink-0">{t("Embudo", "Funnel")}</TabsTrigger>
+            <TabsTrigger value="social" className="shrink-0">{t("Redes", "Social")}</TabsTrigger>
           </TabsList>
         </div>
+
+        <TabsContent value="social" className="mt-4">
+          <AdminSocial />
+        </TabsContent>
 
         <TabsContent value="funnel" className="mt-4">
           <AdminFunnel />

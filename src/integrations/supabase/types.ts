@@ -1590,6 +1590,52 @@ export type Database = {
         }
         Relationships: []
       }
+      social_pieces: {
+        Row: {
+          campaign: string
+          captions: NonNullable<Json>
+          created_at: string
+          id: string
+          image_url: string
+          kind: string
+          link_url: string
+          sort_order: number
+          status: string
+          storyboard: NonNullable<Json>
+          title: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          campaign?: string
+          captions?: NonNullable<Json>
+          created_at?: string
+          id?: string
+          image_url?: string
+          kind?: string
+          link_url?: string
+          sort_order?: number
+          status?: string
+          storyboard?: NonNullable<Json>
+          title: string
+          updated_at?: string
+        }
+        Update: {
+          campaign?: string
+          captions?: NonNullable<Json>
+          created_at?: string
+          id?: string
+          image_url?: string
+          kind?: string
+          link_url?: string
+          sort_order?: number
+          status?: string
+          storyboard?: NonNullable<Json>
+          title?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
       spend_ai_feedback: {
         Row: {
           action: string

@@ -78,3 +78,5 @@
 
 - [ ] Preparar carrusel y reel animado del artículo de los cinco boring businesses para LinkedIn e Instagram; publicación pendiente de aprobación y conexión de Instagram.
 - [x] LinkedIn (página What is Your Number): Buffer conectado y primera publicación de prueba enviada (boring businesses, 4 láminas).
+
+- [x] Panel de control: pestaña «Redes» con vista previa de posts por red (LinkedIn e Instagram), storyboard de reels por red y aprobación de cada pieza.
